@@ -1,9 +1,19 @@
 import * as THREE from "/js/three.module.js";
 
+// Display JS errors in the lobby so user can see what went wrong
+window.addEventListener("error", (e) => {
+  const el = document.getElementById("lobbyStatus");
+  if (el) el.textContent = `Error: ${e.message}`;
+});
+window.addEventListener("unhandledrejection", (e) => {
+  const el = document.getElementById("lobbyStatus");
+  if (el) el.textContent = `Error: ${e.reason?.message || e.reason}`;
+});
+
 // Guard: socket.io must be loaded from the server
 if (typeof io === "undefined") {
-  document.body.innerHTML = `<div style="display:grid;place-items:center;height:100vh;background:#0a0c14;color:#e7eefb;font-family:sans-serif;padding:24px;text-align:center"><div><h1>Not connected</h1><p style="color:#8892a4;margin-top:8px">Open this page through the server:</p><pre style="background:#131724;padding:12px 18px;border-radius:10px;display:inline-block;margin-top:12px;font-size:15px">node server.js<br>→ http://localhost:3000</pre></div></div>`;
-  throw new Error("socket.io not loaded — open via http://localhost:3000");
+  document.body.innerHTML = `<div style="display:grid;place-items:center;height:100vh;background:#0a0c14;color:#e7eefb;font-family:sans-serif;padding:24px;text-align:center"><div><h1>Not connected</h1><p style="color:#8892a4;margin-top:8px">Socket.IO failed to load. Make sure the page is served by the Node.js server, not opened as a file.</p></div></div>`;
+  throw new Error("socket.io not loaded — server not running");
 }
 
 const socket = io({ transports: ["polling", "websocket"] });
@@ -45,9 +55,15 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x0a0d14);
 scene.fog = new THREE.Fog(0x0a0d14, 45, 170);
 
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.setSize(window.innerWidth, window.innerHeight);
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+} catch (e) {
+  lobbyStatusEl.textContent = `WebGL error: ${e.message}`;
+  throw e;
+}
 
 const camera = new THREE.PerspectiveCamera(78, window.innerWidth / window.innerHeight, 0.1, 500);
 camera.position.set(0, 2.2, 6.5);
@@ -1215,10 +1231,10 @@ btnLeaveGame?.addEventListener("click", () => {
   lobbyStatusEl.textContent = "Left the match — pick Quick Match or a room code.";
 });
 
-// Initial connection timeout hint
+// Connection timeout hints — Render cold starts can take 30-50s
 setTimeout(() => {
-  if (!socket.connected) lobbyStatusEl.textContent = "Still connecting… is the server running?";
-}, 3000);
+  if (!socket.connected) lobbyStatusEl.textContent = "Still connecting… Render cold start can take 30s.";
+}, 5000);
 
 socket.on("connect", () => {
   lobbyStatusEl.textContent = "Connected — pick Quick Match or enter a code.";
@@ -1235,7 +1251,7 @@ socket.on("disconnect", (reason) => {
 });
 
 socket.on("connect_error", () => {
-  lobbyStatusEl.textContent = "Connection failed — check that the server is running on port 3000.";
+  lobbyStatusEl.textContent = "Connection failed — server may be cold-starting (wait 30s) or is not running.";
 });
 
 socket.on("lobby_ready", () => {
